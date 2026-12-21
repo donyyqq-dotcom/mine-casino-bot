@@ -1,0 +1,19 @@
+{
+  "name": "mine-casino-bot",
+  "version": "1.0.0",
+  "description": "Discord casino bot with animated fruit slots (virtual currency only)",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --no-warnings=ExperimentalWarning --env-file=.env src/index.js",
+    "test": "node --no-warnings=ExperimentalWarning test/run.js"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "discord.js": "^14.28.1",
+    "gifenc": "^1.0.3"
+  }
+}
