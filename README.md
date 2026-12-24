@@ -83,7 +83,8 @@ npm start
 src/index.js          запуск бота, регистрация команд
 src/config.js         настройки экономики
 src/db.js             база данных (SQLite, встроена в Node)
-src/slots/            рисунки фруктов, логика и рендер GIF
+src/slots/            логика слотов и рендер GIF
+assets/               картинки слотов (фон, символы, лисичка)
 src/commands/         все команды
 test/run.js           тесты
 data/casino.db        балансы (создаётся сам)
