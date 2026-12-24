@@ -1,23 +1,18 @@
-// Renders the slot machine in a blocky pixel-art mine style:
+// Renders the slot machine in a pixel-art azalea cave:
 // an animated GIF of the spin and a PNG of the final result.
 import { createCanvas } from '@napi-rs/canvas';
 import gifenc from 'gifenc';
-import { CELL, SYMBOL_IDS, symbolBitmap } from './symbols.js';
+import { CELL, REEL_W, REEL_X, ROWS, SCENE, WIN_Y } from './layout.js';
+import { SYMBOL_IDS, scene, symbolBitmap } from './symbols.js';
 import { randomSymbol } from './engine.js';
-import { makeDecor } from './decor.js';
+import { drawAnimated, drawStatic } from './decor.js';
 
 const { GIFEncoder, quantize, applyPalette } = gifenc;
 
-const W = 440;
-const H = 470;
-const REEL_W = 110;
-const GAP = 10;
-const REEL_X0 = (W - 3 * REEL_W - 2 * GAP) / 2;
-const WIN_Y = 35; // top of the reel window
-const ROWS = 3;
+const W = SCENE.out;
+const H = SCENE.out;
 const FPS_DELAY = 50; // ms per frame (20 fps)
-const P = 5; // size of one "pixel" in the background textures
-const GROUND_Y = 424; // top of the grass strip
+const P = 5; // size of one "pixel" in the reel texture
 
 const STOP_MS = [1300, 1850, 2400]; // when each reel stops
 const HOLD_MS = 1200; // final frame shown at the end of the GIF
@@ -42,64 +37,15 @@ function pixelNoise(ctx, x0, y0, w, h, colors, seed) {
   }
 }
 
-const decor = makeDecor(W, H, GROUND_Y, [0, 1, 2].map((i) => ({ x: REEL_X0 + i * (REEL_W + GAP), y: WIN_Y, w: REEL_W, h: ROWS * CELL })));
-
-// Background, frame and reel slots never change, so draw them once.
+// Background, slot machine and fox never change, so draw them once.
 let staticLayer;
 function background() {
   if (staticLayer) return staticLayer;
-  const c = createCanvas(W, H);
-  const ctx = c.getContext('2d');
-
-  // dark cave rock with moss patches
-  pixelNoise(ctx, 0, 0, W, H, ['#33343c', '#2d2e35', '#383a42', '#30313a', '#2a2b31'], 7);
-  const r = rng(42);
-  const moss = ['#4f7d22', '#5f9a2b', '#6fae34', '#44701d'];
-  for (let k = 0; k < 18; k++) {
-    const cx = Math.floor(r() * (W / P)) * P;
-    const cy = Math.floor(r() * (GROUND_Y / P - 2)) * P;
-    const size = 2 + Math.floor(r() * 3);
-    for (let j = 0; j < size; j++) for (let i = 0; i < size + 1; i++) {
-      if (r() < 0.25) continue;
-      ctx.fillStyle = moss[Math.floor(r() * moss.length)];
-      ctx.fillRect(cx + i * P, cy + j * P, P, P);
-    }
-  }
-
-  // wooden plank frame around the reels
-  const fx = REEL_X0 - 15, fy = WIN_Y - 15, fw = 3 * REEL_W + 2 * GAP + 30, fh = ROWS * CELL + 30;
-  pixelNoise(ctx, fx, fy, fw, fh, ['#8b5a2b', '#9c6b35', '#7a4e24', '#a47139'], 3);
-  ctx.fillStyle = '#5a3a18';
-  for (let y = fy + 10; y < fy + fh; y += 10) ctx.fillRect(fx, y, fw, 2); // plank seams
-  ctx.fillStyle = '#2b1a0a';
-  ctx.fillRect(fx - 4, fy - 4, fw + 8, 4);
-  ctx.fillRect(fx - 4, fy + fh, fw + 8, 4);
-  ctx.fillRect(fx - 4, fy, 4, fh);
-  ctx.fillRect(fx + fw, fy, 4, fh);
-
-  // moss growing over the top of the frame, with drips
-  pixelNoise(ctx, fx - 4, fy - 8, fw + 8, 10, moss, 5);
-  const d = rng(9);
-  for (let x = fx; x < fx + fw; x += P) {
-    const len = Math.floor(d() * 3);
-    for (let k = 0; k < len; k++) {
-      ctx.fillStyle = moss[(k + x) % moss.length];
-      ctx.fillRect(x, fy + 2 + k * P, P, P);
-    }
-  }
-  // moss on the frame corners going down the sides
-  pixelNoise(ctx, fx - 4, fy, 8, 60, moss, 6);
-  pixelNoise(ctx, fx + fw - 4, fy, 8, 45, moss, 8);
-
-  // reel slots
-  for (let i = 0; i < 3; i++) {
-    const x = REEL_X0 + i * (REEL_W + GAP);
-    ctx.fillStyle = '#1a1110';
-    ctx.fillRect(x - 4, WIN_Y - 4, REEL_W + 8, ROWS * CELL + 8);
-  }
-  decor.drawStatic(ctx, pixelNoise);
-  staticLayer = c;
-  return c;
+  staticLayer = createCanvas(W, H);
+  const ctx = staticLayer.getContext('2d');
+  ctx.drawImage(scene, 0, 0);
+  drawStatic(ctx);
+  return staticLayer;
 }
 
 // light "sandstone" reel face, drawn once per reel and reused
@@ -117,8 +63,8 @@ function reelShade(ctx, x) {
   const bands = [0.5, 0.36, 0.24, 0.14, 0.06];
   bands.forEach((a, k) => {
     ctx.fillStyle = `rgba(0,0,0,${a})`;
-    ctx.fillRect(x, WIN_Y + k * 10, REEL_W, 10);
-    ctx.fillRect(x, WIN_Y + ROWS * CELL - (k + 1) * 10, REEL_W, 10);
+    ctx.fillRect(x, WIN_Y + k * 8, REEL_W, 8);
+    ctx.fillRect(x, WIN_Y + ROWS * CELL - (k + 1) * 8, REEL_W, 8);
   });
 }
 
@@ -128,8 +74,8 @@ function payline(ctx, win) {
   // pixel arrows: stacked rectangles
   for (let k = 0; k < 4; k++) {
     const h = 16 - k * 4;
-    ctx.fillRect(REEL_X0 - 22 + k * 4, y - h / 2, 4, h);
-    ctx.fillRect(W - REEL_X0 + 18 - k * 4, y - h / 2, 4, h);
+    ctx.fillRect(REEL_X[0] - 20 + k * 4, y - h / 2, 4, h);
+    ctx.fillRect(REEL_X[2] + REEL_W + 16 - k * 4, y - h / 2, 4, h);
   }
 }
 
@@ -148,7 +94,7 @@ function easeOutBack(t) {
 function drawFrame(ctx, strips, offsets, velocities, highlight, t = 0) {
   ctx.drawImage(background(), 0, 0);
   for (let i = 0; i < 3; i++) {
-    const x = REEL_X0 + i * (REEL_W + GAP);
+    const x = REEL_X[i];
     ctx.save();
     ctx.beginPath();
     ctx.rect(x, WIN_Y, REEL_W, ROWS * CELL);
@@ -166,8 +112,8 @@ function drawFrame(ctx, strips, offsets, velocities, highlight, t = 0) {
       if (v > 0.25) {
         // motion blur: faint copies trailing behind the symbol
         ctx.globalAlpha = 0.3;
-        ctx.drawImage(img, sx, y - Math.round(v * 35));
-        ctx.drawImage(img, sx, y + Math.round(v * 35));
+        ctx.drawImage(img, sx, y - Math.round(v * 28));
+        ctx.drawImage(img, sx, y + Math.round(v * 28));
         ctx.globalAlpha = 0.55;
       }
       ctx.drawImage(img, sx, y);
@@ -182,7 +128,7 @@ function drawFrame(ctx, strips, offsets, velocities, highlight, t = 0) {
     const y = WIN_Y + CELL;
     for (let i = 0; i < 3; i++) {
       if (!highlight[i]) continue;
-      const x = REEL_X0 + i * (REEL_W + GAP);
+      const x = REEL_X[i];
       // chunky pixel frame
       ctx.fillStyle = '#ffd60a';
       ctx.fillRect(x + 2, y + 2, REEL_W - 4, 6);
@@ -196,7 +142,7 @@ function drawFrame(ctx, strips, offsets, velocities, highlight, t = 0) {
     }
   }
   payline(ctx, win);
-  decor.drawAnimated(ctx, t);
+  drawAnimated(ctx, t);
 }
 
 let palette;
@@ -213,7 +159,7 @@ function getPalette() {
     ctx.restore();
   }
   const data = ctx.getImageData(0, 0, W, H * 3).data;
-  palette = quantize(data, 256);
+  palette = quantize(data, 255); // index 255 is kept free for "unchanged pixel"
   return palette;
 }
 
@@ -237,7 +183,10 @@ export function renderSpin(reels, highlight = null) {
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext('2d');
   const pal = getPalette();
+  const gifPalette = [...pal];
+  while (gifPalette.length < 256) gifPalette.push([0, 0, 0]);
   const gif = GIFEncoder();
+  let shown = null; // palette indexes currently on screen
 
   const totalFrames = Math.ceil(STOP_MS[2] / FPS_DELAY) + 1;
   let prev = dist.slice();
@@ -253,8 +202,14 @@ export function renderSpin(reels, highlight = null) {
     drawFrame(ctx, strips, last ? [0, 0, 0] : offsets, last ? [0, 0, 0] : vel, last ? highlight : null, t);
     const { data } = ctx.getImageData(0, 0, W, H);
     const index = applyPalette(data, pal);
-    gif.writeFrame(index, W, H, {
-      palette: f === 0 ? pal : undefined,
+    // Pixels that did not change are written as transparent, which keeps the file small.
+    const out = shown ? index.map((v, k) => (v === shown[k] ? 255 : v)) : index;
+    shown = index;
+    gif.writeFrame(out, W, H, {
+      palette: f === 0 ? gifPalette : undefined,
+      transparent: f > 0,
+      transparentIndex: 255,
+      dispose: 1, // keep the previous frame
       delay: last ? HOLD_MS : FPS_DELAY,
       repeat: -1, // play once
     });
